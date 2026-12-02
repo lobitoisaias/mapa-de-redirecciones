@@ -8,4 +8,8 @@ Pulsa **Cargar ejemplo** y **Buscar destinos** para probarla. Puedes descargar `
 
 Las sugerencias se basan en la ruta y las palabras de la URL. Verifica el contenido de cada destino antes de configurar las redirecciones en tu sitio.
 
+## Caso de uso
+
+Probamos tres páginas del archivo de React. Una conservó suficientes palabras para encontrar su destino. Las otras dos necesitaron revisión manual. [Reproducir el caso y consultar el CSV aprobado](casos/documentacion-react/README.md).
+
 Licencia MIT.
