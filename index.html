@@ -1,0 +1,137 @@
+<!doctype html>
+<!--
+MIT License
+
+Copyright (c) 2026 Monetiza Todito
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mapa de redirecciones · Monetiza Todito</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3ed;color:#192e28;font:16px/1.55 "DM Sans",system-ui,sans-serif}header{background:#133c33;color:#fff;padding:22px max(5%,calc((100vw - 1100px)/2));font-weight:700}main{max-width:1160px;padding:36px 28px;margin:auto}h1{font:clamp(38px,6vw,70px)/1.04 Georgia,serif;letter-spacing:-.045em;margin:8px 0 16px}h2{font-size:24px}p{max-width:78ch}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.card,article{background:white;border:1px solid #cbd6ce;border-radius:14px;padding:20px}label{display:block;font-weight:650;margin-bottom:8px}textarea,select{width:100%;padding:10px;border:1px solid #a8bab1;border-radius:6px;background:white;color:inherit}textarea{min-height:150px;resize:vertical}button{cursor:pointer;border:1px solid #51776a;border-radius:7px;padding:10px 16px;background:white;color:#173c30;font:inherit;font-weight:600}button.primary{background:#17604b;color:white}.actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}button:disabled{opacity:.45;cursor:default}#feedback{color:#7b3216}article{margin:10px 0;overflow-wrap:anywhere}article p{margin:4px 0 12px}small{color:#476255}input[type=checkbox]{width:18px;height:18px;vertical-align:middle}footer{margin:30px 0;color:#51675e}@media(max-width:720px){.grid{grid-template-columns:1fr}main{padding:24px 14px}}
+</style>
+<header>Monetiza Todito / Herramientas SEO</header>
+<main><h1>Mapa de redirecciones</h1>
+<p>Encuentra un destino para las URLs que cambiaron en tu migración. Pega ambas listas, revisa cada propuesta y descarga las parejas aprobadas en CSV.</p>
+<div class="grid"><div class="card"><label for="old">URLs antiguas</label><textarea id="old" placeholder="https://ejemplo.com/blog/encebollado"></textarea></div><div class="card"><label for="fresh">URLs nuevas</label><textarea id="fresh" placeholder="https://ejemplo.com/recetas/encebollado"></textarea></div></div>
+<small>Una URL completa por línea o el contenido XML de un sitemap de páginas. Hasta 2.000 URLs únicas por lista. El análisis se ejecuta en tu navegador.</small>
+<div class="actions"><button id="run" class="primary">Buscar destinos</button><button id="example">Cargar ejemplo</button></div><p id="feedback" role="status"></p>
+<section id="result" hidden><h2>Revisión del mapa</h2><p id="summary" aria-live="polite"></p><div class="actions"><button id="export" class="primary">Descargar CSV aprobado</button></div><div id="rows"></div><div class="actions"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div></section>
+<footer>Comprueba que los destinos sirvan contenido equivalente antes de configurar los redireccionamientos en tu web.</footer></main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+let records=[], targets=[], page=0;
+const size=25;
+function parseList(raw,label){
+  const value=raw.trim();
+  if(!value)throw Error('Completa la lista de URLs '+label+'.');
+  let lines=value.split(/\r?\n/);
+  if(value.startsWith('<')){
+    const doc=new DOMParser().parseFromString(value,'application/xml');
+    if(doc.documentElement.localName!=='urlset'||doc.querySelector('parsererror'))throw Error('En URLs '+label+' pega un sitemap de páginas (urlset). Si tienes un índice, abre un sitemap hijo.');
+    lines=Array.from(doc.documentElement.children).filter(n=>n.localName==='url').map(n=>{
+      const loc=Array.from(n.children).filter(c=>c.localName==='loc');
+      if(loc.length!==1||!loc[0].textContent.trim())throw Error('Falta un loc válido en el sitemap de URLs '+label+'.');
+      return loc[0].textContent;
+    });
+  }
+  const urls=new Set();
+  lines.forEach((line,i)=>{
+    if(!line.trim())return;
+    try{
+      const u=new URL(line.trim());
+      if(!['http:','https:'].includes(u.protocol)||u.username||u.password||/\s/.test(line.trim()))throw Error();
+      u.hash='';urls.add(u.href);
+    }catch{throw Error('Revisa la entrada '+(i+1)+' de URLs '+label+'. Debe ser una URL HTTP o HTTPS completa.');}
+  });
+  if(!urls.size||urls.size>2000)throw Error('Introduce entre 1 y 2.000 URLs distintas en la lista de URLs '+label+'.');
+  return [...urls];
+}
+function describe(href){
+  const u=new URL(href), parts=u.pathname.split('/').filter(Boolean);
+  let slug=parts.pop()||'';
+  try{slug=decodeURIComponent(slug);}catch{}
+  const tokens=new Set(slug.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  return {href,path:u.pathname+u.search,slug,tokens};
+}
+function rank(a,b){
+  if(a.path===b.path)return 3;
+  if(a.slug&&a.slug===b.slug)return 2;
+  let hits=0;
+  for(const t of a.tokens)if(b.tokens.has(t))hits++;
+  return hits/(a.tokens.size+b.tokens.size-hits||1);
+}
+function element(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
+function refreshSummary(){
+  const approved=records.filter(r=>r.ok).length;
+  el('summary').textContent=records.length+' parejas para revisar · '+approved+' aprobadas · '+unchanged+' sin cambios';
+  el('export').disabled=!approved;
+}
+let unchanged=0;
+function render(){
+  const container=el('rows');container.replaceChildren();refreshSummary();
+  for(const [i,r] of records.slice(page*size,(page+1)*size).entries()){
+    const card=element('article',''), key=page*size+i;
+    card.append(element('strong',r.source),element('p',r.reason));
+    const label=element('label','Destino');label.htmlFor='dest'+key;
+    const input=element('input','');input.id=label.htmlFor;input.type='url';input.style='width:100%;padding:10px';input.placeholder='Pega una URL de la lista nueva';input.value=r.dest;
+    const opts=element('datalist','');opts.id='options'+key;input.setAttribute('list',opts.id);
+    for(const href of r.options)opts.append(new Option(href,href));
+    const check=element('input','');check.type='checkbox';check.checked=r.ok;check.disabled=!targetSet.has(r.dest);
+    const approve=element('label','');approve.append(check,' Aprobar esta pareja');
+    input.oninput=()=>{r.dest=input.value.trim();r.ok=false;check.checked=false;check.disabled=!targetSet.has(r.dest);refreshSummary();};
+    check.onchange=()=>{r.ok=check.checked;refreshSummary();};
+    card.append(label,input,opts,approve);container.append(card);
+  }
+  const pages=Math.ceil(records.length/size);
+  el('page').textContent=pages?(page+1)+' / '+pages:'';
+  el('prev').disabled=page===0;el('next').disabled=page+1>=pages;
+}
+let targetSet=new Set();
+function reset(){el('result').hidden=true;el('feedback').textContent='';records=[];}
+el('old').oninput=el('fresh').oninput=reset;
+el('example').onclick=()=>{reset();el('old').value=['blog/encebollado','blog/chuleta-asada','contacto','blog/tema-retirado'].map(p=>'https://ejemplo.com/'+p).join('\n');el('fresh').value=['recetas/encebollado','recetas/chuleta-asada-facil','contacto'].map(p=>'https://ejemplo.com/'+p).join('\n');};
+el('run').onclick=()=>{
+  reset();
+  try{
+    const sources=parseList(el('old').value,'antiguas');targets=parseList(el('fresh').value,'nuevas');targetSet=new Set(targets);
+    const desc=targets.map(describe);
+    unchanged=0;page=0;
+    for(const source of sources){
+      if(targetSet.has(source)){unchanged++;continue;}
+      const a=describe(source), candidates=[];
+      for(const b of desc){const score=rank(a,b);if(score>=0.5)candidates.push({href:b.href,score});}
+      candidates.sort((x,y)=>y.score-x.score);
+      const first=candidates[0],tie=first&&candidates[1]?.score===first.score;
+      const reason=!first?'Sin coincidencia clara. Puedes pegar un destino de tu lista nueva.':tie?'Varios destinos posibles. Elige el que corresponda.':first.score===3?'Coinciden la ruta y los parámetros.':first.score===2?'Coincide el último segmento de la URL.':'El nombre de la página comparte palabras. Revisa el contenido.';
+      records.push({source,reason,options:candidates.slice(0,8).map(c=>c.href),dest:first&&!tie?first.href:'',ok:false});
+    }
+    el('result').hidden=false;render();
+  }catch(e){el('feedback').textContent=e.message;}
+};
+el('prev').onclick=()=>{page--;render();};el('next').onclick=()=>{page++;render();};
+el('export').onclick=()=>{
+  const quote=s=>'"'+s.replaceAll('"','""')+'"';
+  const lines=[['source_url','target_url'],...records.filter(r=>r.ok).map(r=>[r.source,r.dest])];
+  const blob=new Blob(['\uFEFF',lines.map(row=>row.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='mapa-redirecciones.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>
